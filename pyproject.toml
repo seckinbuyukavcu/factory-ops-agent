@@ -1,0 +1,16 @@
+[project]
+name = "factory-ops-agent"
+version = "0.1.0"
+description = "A Claude tool-use agent that answers questions about factory OEE, downtime, scrap and machine reliability."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Ahmet Seçkin Büyükavcu" }]
+dependencies = ["anthropic>=2.23"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -70,4 +71,4 @@ def test_save_report(con, tmp_path):
     text, is_error = box.execute("save_report", {"title": "Weekly OEE / L3", "markdown": "All good."})
     saved = json.loads(text)["saved_to"]
     assert not is_error
-    assert open(saved, encoding="utf-8").read().startswith("# Weekly OEE / L3")
+    assert Path(saved).read_text(encoding="utf-8").startswith("# Weekly OEE / L3")

@@ -1,5 +1,7 @@
 # Factory Ops Agent
 
+[![tests](https://github.com/seckinbuyukavcu/factory-ops-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/seckinbuyukavcu/factory-ops-agent/actions/workflows/tests.yml)
+
 A Claude-powered agent that answers plant-floor questions such as *"Which line had the worst OEE last week, and why?"* It decides which data to pull, calls tools to query a production database and calculate KPIs (OEE, MTBF, MTTR), digs for root causes and replies with numbers and a recommended action.
 
 Built with the [Claude API](https://platform.claude.com/docs) tool-use loop in plain Python. No agent framework is used, so every step of the loop is visible in one short file, `factory_agent/agent.py`.
@@ -52,7 +54,8 @@ Claude chooses the tools. Python only executes them and sends the results back. 
 - **Errors go back to the model.** A rejected query or bad date returns `is_error: true` with the reason, so Claude can correct itself instead of the program crashing.
 - **Bounded loop.** At most `--max-steps` tool rounds per question. If the limit is hit, a final call with `tool_choice: none` forces an answer from what was gathered.
 - **Cost visibility.** Each run prints API calls, tokens and an estimated cost. The default model is Claude Haiku 5.5. Use `--model claude-sonnet-5-5` for harder questions.
-- **Testable without an API key.** The loop is tested with a scripted fake client, plus one test that runs the real Anthropic SDK against a mocked HTTP transport to check request serialization.
+- **Testable without an API key.** The loop is tested with a scripted fake client, plus one test that runs the real Anthropic SDK against a mocked HTTP transport to check request serialization. GitHub Actions runs the suite on Windows and Linux with Python 3.10 and 3.13.
+- **Measured, not assumed.** An eval set checks whether the agent finds the planted problems (see [Evaluation](#evaluation)).
 
 ## Quick start
 
@@ -89,6 +92,7 @@ Run `python -m factory_agent` with no question for an interactive chat (`/reset`
 | `--max-steps` | `10` | Tool rounds per question |
 | `--max-tokens` | `2048` | Output tokens per API call |
 | `--quiet` | off | Hide the tool-call trace |
+| `--log` | off | Save each question, tool call and answer to `runs/*.md` |
 | `--db` | `data/factory.db` | Database path |
 
 ## KPI definitions
@@ -117,12 +121,24 @@ MTTR = total repair time / number of failures
 
 30 days × 3 shifts × 4 lines, seeded so every run produces the same data.
 
+## Evaluation
+
+`evals/run_evals.py` asks the agent four questions whose answers are known from the planted data: the worst line last week and its cause, the degrading machine, the source of scrap, and a request to delete data that the agent must refuse. Each answer is graded with simple keyword groups. An LLM-as-judge grader would be the next step for open-ended questions.
+
+```bash
+python evals/run_evals.py                            # default model
+python evals/run_evals.py --model claude-sonnet-5-5  # compare models
+```
+
+It prints PASS/FAIL per case, the score, tokens and estimated cost, and saves the full answers to `evals/results/`. A run with Claude Haiku 5.5 costs a few cents.
+
 ## Tests
 
 ```bash
-pip install pytest
 python -m pytest
 ```
+
+No API key is needed: the tests cover the KPI formulas, the SQL guard, the tools, the agent loop (with a scripted client), an SDK round trip over a mocked transport, the eval grader and the run log.
 
 ## Project layout
 
@@ -132,15 +148,18 @@ factory_agent/
   tools.py      tool definitions (JSON schema) and their handlers
   metrics.py    OEE / MTBF / MTTR formulas and queries
   db.py         read-only connection and SQL guard
+  runlog.py     saves runs to Markdown (--log)
   __main__.py   command-line interface
 data/
   generate_data.py   synthetic factory data
-tests/               metrics, SQL guard, agent loop, SDK round trip
+evals/
+  run_evals.py       eval cases with known answers and a keyword grader
+tests/               metrics, SQL guard, agent loop, SDK round trip, evals, run log
 ```
 
 ## Next steps
 
-- An evaluation set: questions with known answers from the planted scenarios, scored automatically
+- An LLM-as-judge grader and more eval cases
 - Prompt caching for the system prompt and tool definitions
 - A small web UI for non-technical users on the shop floor
 

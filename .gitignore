@@ -8,6 +8,8 @@ venv/
 # Generated data and output
 data/*.db
 reports/
+runs/
+evals/results/
 
 # Secrets
 .env

@@ -13,7 +13,8 @@ import sys
 from pathlib import Path
 
 from . import db
-from .agent import DEFAULT_MODEL, FactoryAgent
+from .agent import DEFAULT_MODEL, FactoryAgent, Usage
+from .runlog import RunLog
 from .tools import ToolBox
 
 GREY, CYAN, RED, RESET = "\033[90m", "\033[36m", "\033[31m", "\033[0m"
@@ -41,12 +42,11 @@ def _trace(quiet: bool):
     return on_event
 
 
-def _print_usage(agent: FactoryAgent) -> None:
-    u = agent.usage
-    cost = u.cost_usd(agent.model)
+def _usage_line(model: str, u: Usage) -> str:
+    cost = u.cost_usd(model)
     cost_text = f"~${cost:.4f}" if cost is not None else "unknown price"
-    print(f"{GREY}[{agent.model} | {u.api_calls} API calls | {u.input_tokens:,} in / "
-          f"{u.output_tokens:,} out tokens | {cost_text}]{RESET}")
+    return (f"{model} | {u.api_calls} API calls | {u.input_tokens:,} in / "
+            f"{u.output_tokens:,} out tokens | {cost_text}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -62,6 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-steps", type=int, default=10, help="Max tool-use rounds per question")
     parser.add_argument("--max-tokens", type=int, default=2048, help="Max output tokens per API call")
     parser.add_argument("--quiet", action="store_true", help="Hide the tool-call trace")
+    parser.add_argument("--log", action="store_true", help="Save questions, tool calls and answers to runs/*.md")
     args = parser.parse_args(argv)
 
     if not os.environ.get("ANTHROPIC_API_KEY"):
@@ -79,22 +80,41 @@ def main(argv: list[str] | None = None) -> int:
 
     import anthropic
 
+    trace = _trace(args.quiet)
+    log = RunLog(RunLog.default_path(), args.model) if args.log else None
+
+    def on_event(kind: str, data: dict) -> None:
+        trace(kind, data)
+        if log:
+            log.on_event(kind, data)
+
     agent = FactoryAgent(
         toolbox=ToolBox(con, reports_dir=Path("reports")),
         model=args.model,
         max_steps=args.max_steps,
         max_tokens=args.max_tokens,
-        on_event=_trace(args.quiet),
+        on_event=on_event,
     )
 
     def answer(question: str) -> None:
+        before = Usage(agent.usage.input_tokens, agent.usage.output_tokens, agent.usage.api_calls)
         try:
-            print(f"\n{agent.ask(question)}\n")
+            reply = agent.ask(question)
+            print(f"\n{reply}\n")
         except anthropic.APIError as exc:
             print(f"{RED}API error: {exc}{RESET}")
+            return
         except KeyboardInterrupt:
             print(f"{RED}Interrupted.{RESET}")
-        _print_usage(agent)
+            return
+        delta = Usage(agent.usage.input_tokens - before.input_tokens,
+                      agent.usage.output_tokens - before.output_tokens,
+                      agent.usage.api_calls - before.api_calls)
+        line = _usage_line(agent.model, delta)
+        print(f"{GREY}[{line}]{RESET}")
+        if log:
+            log.write(question, reply, line)
+            print(f"{GREY}[saved to {log.path}]{RESET}")
 
     if args.question:
         answer(" ".join(args.question))
